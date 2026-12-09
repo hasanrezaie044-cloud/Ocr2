@@ -23,6 +23,39 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - name: Prepare official PaddleOCR SDK and offline Persian models
+        run: |
+          git clone --depth 1 https://github.com/PaddlePaddle/PaddleOCR.git /tmp/PaddleOCR
+          cp -R /tmp/PaddleOCR/deploy/ppocr-android/ppocr-sdk ./ppocr-sdk
+          cat > ppocr-sdk/build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.library")
+              id("org.jetbrains.kotlin.android")
+          }
+          android {
+              namespace = "com.paddle.ocr"
+              compileSdk = 36
+              defaultConfig { minSdk = 26 }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+          dependencies {
+              implementation("com.microsoft.onnxruntime:onnxruntime-android:1.21.1")
+              implementation("com.quickbirdstudios:opencv:4.5.3")
+              implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+              implementation("androidx.core:core-ktx:1.16.0")
+          }
+          EOF
+          mkdir -p app/src/main/assets/models/det app/src/main/assets/models/rec
+          curl --fail --location --retry 4 -o app/src/main/assets/models/det/inference.onnx https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/main/inference.onnx
+          curl --fail --location --retry 4 -o app/src/main/assets/models/rec/inference.onnx https://huggingface.co/PaddlePaddle/arabic_PP-OCRv5_mobile_rec_onnx/resolve/main/inference.onnx
+          curl --fail --location --retry 4 -o app/src/main/assets/models/rec/inference.yml https://huggingface.co/PaddlePaddle/arabic_PP-OCRv5_mobile_rec/resolve/main/inference.yml
+          test "$(stat -c%s app/src/main/assets/models/det/inference.onnx)" -gt 1000000
+          test "$(stat -c%s app/src/main/assets/models/rec/inference.onnx)" -gt 1000000
+          test "$(stat -c%s app/src/main/assets/models/rec/inference.yml)" -gt 1000
       - name: Verify source
         run: |
           test -f app/src/main/AndroidManifest.xml
