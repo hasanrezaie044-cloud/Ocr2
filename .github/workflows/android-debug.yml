@@ -1,4 +1,4 @@
-name: Android Debug APK
+name: 2OCR Android Debug APK
 on:
   push:
     branches: [ main ]
@@ -34,7 +34,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: atieh-scanner-debug-apk
+          name: 2ocr-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
