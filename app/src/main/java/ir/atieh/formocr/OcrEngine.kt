@@ -65,7 +65,7 @@ class PersianTesseractEngine(context: Context) : OcrEngine {
 
     @Synchronized
     fun close() {
-        if (initialized) api.recycle()
+        api.recycle()
         initialized = false
     }
 }
@@ -125,6 +125,8 @@ fun parseInvoiceLines(lines: List<String>, pageConfidence: Int): Pair<List<Invoi
     }.sortedBy { it.row.takeIf { n -> n > 0 } ?: Int.MAX_VALUE }
 
     if (rows.isEmpty()) warnings += "هیچ ردیف دارای تاریخ شمسی شناسایی نشد؛ جدول را دستی بررسی کنید."
+    val months = rows.map { it.date.substring(0, 7) }.distinct()
+    if (months.size > 1) warnings += "تاریخ‌های استخراج‌شده در بیش از یک ماه هستند؛ ماه گزارش را بررسی کنید."
     if (rows.any { it.row == 0 }) warnings += "شماره بعضی ردیف‌ها از متن OCR قابل تشخیص نبود."
     val numbered = rows.map { it.row }.filter { it > 0 }
     if (numbered.isNotEmpty() && numbered != (numbered.min()..numbered.max()).toList()) {
