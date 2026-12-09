@@ -87,9 +87,14 @@ private fun AtiehScannerScreen() {
     val pages = remember { mutableStateListOf<File>() }
     var selectedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var ocrOutput by remember { mutableStateOf<String?>(null) }
+    var engineStatus by remember { mutableStateOf("در حال بررسی مدل فارسی...") }
     val scope = rememberCoroutineScope()
     val ocrEngine = remember(context) { PersianTesseractEngine(context) }
     DisposableEffect(ocrEngine) { onDispose { ocrEngine.close() } }
+    LaunchedEffect(ocrEngine) {
+        engineStatus = runCatching { withContext(Dispatchers.IO) { ocrEngine.initialize() } }
+            .getOrElse { "خطای آماده‌سازی موتور: ${it.localizedMessage ?: it.javaClass.simpleName}" }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -271,7 +276,7 @@ private fun AtiehScannerScreen() {
                         Text(message)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "حالت کاملاً آفلاین است و هیچ درخواست اینترنتی ارسال نمی‌شود. موتور تشخیص فارسی تا زمان افزودن مدل آموزش‌دیده فعال نیست؛ متن یا اعداد حدس زده نمی‌شوند.",
+                            "وضعیت موتور: $engineStatus\nپردازش کاملاً آفلاین است و هیچ درخواست اینترنتی ارسال نمی‌شود. اگر مدل بارگذاری نشود، علت خطا همین‌جا نمایش داده می‌شود.",
                             color = Color(0xFF8A4B08),
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -360,7 +365,7 @@ private fun AtiehScannerScreen() {
             }
             item {
                 Text(
-                    "2OCR: ورود عکس و PDF چندصفحه‌ای، اسکن دوربین و ساخت PDF فعال است. OCR فارسی آفلاین فعال است؛ استخراج جدول ممکن است نیازمند بازبینی دستی باشد.",
+                    "2OCR: ورود عکس و PDF چندصفحه‌ای، اسکن دوربین، موتور OCR فارسی آفلاین و ساخت PDF. استخراج جدول ممکن است نیازمند بازبینی دستی باشد.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.Gray
                 )
