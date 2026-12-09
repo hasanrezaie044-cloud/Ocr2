@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -101,6 +102,17 @@ private fun AtiehScannerScreen() {
             }.onFailure { message = "خطا در خواندن تصویر: ${it.localizedMessage}" }
         }
     }
+    val pdfImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            busy = true
+            runCatching { importPdfPages(context, uri, pages) }
+                .onSuccess { count -> message = "$count صفحه از PDF وارد شد." }
+                .onFailure { message = "خواندن PDF ناموفق بود: " + it.localizedMessage }
+            busy = false
+        }
+    }
     val pdfLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri ->
@@ -122,7 +134,7 @@ private fun AtiehScannerScreen() {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("فرم‌خوان آتیه", fontWeight = FontWeight.Bold) },
+                title = { Text("2OCR", fontWeight = FontWeight.Bold) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color(0xFF0F6E55),
                     titleContentColor = Color.White
@@ -140,7 +152,7 @@ private fun AtiehScannerScreen() {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Text("اسکن سند", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(6.dp))
-                        Text("از سند عکس بگیرید یا تصویر آماده را از گالری وارد کنید.")
+                        Text("عکس، تصویر گالری یا فایل PDF چندصفحه‌ای را وارد کنید. پردازش در خود گوشی انجام می‌شود.")
                         Spacer(Modifier.height(12.dp))
                         if (cameraGranted) {
                             AndroidView(
@@ -228,6 +240,16 @@ private fun AtiehScannerScreen() {
                             }
                         }
                     }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { pdfImportLauncher.launch(arrayOf("application/pdf")) },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("انتخاب PDF و واردکردن همه صفحات")
+                    }
                 }
             }
             item {
@@ -242,7 +264,7 @@ private fun AtiehScannerScreen() {
                         Text(message)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "OCR فارسی: مدل آموزش‌دیده هنوز به برنامه متصل نشده است. متن یا اعداد به‌صورت خودکار حدس زده نمی‌شوند.",
+                            "حالت کاملاً آفلاین است و هیچ درخواست اینترنتی ارسال نمی‌شود. موتور تشخیص فارسی تا زمان افزودن مدل آموزش‌دیده فعال نیست؛ متن یا اعداد حدس زده نمی‌شوند.",
                             color = Color(0xFF8A4B08),
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -298,13 +320,44 @@ private fun AtiehScannerScreen() {
             }
             item {
                 Text(
-                    "نسخهٔ آزمایشی: ثبت دوربین، ورود از گالری و ساخت PDF چندصفحه‌ای فعال است. تشخیص خودکار جدول و OCR دقیق پس از اتصال و ارزیابی مدل فارسی واقعی فعال خواهد شد.",
+                    "2OCR: ورود عکس و PDF چندصفحه‌ای، اسکن دوربین و ساخت PDF فعال است. OCR فارسی آفلاین و استخراج جدول پس از افزودن مدل معتبر فارسی تکمیل می‌شود.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.Gray
                 )
             }
         }
     }
+}
+
+private fun importPdfPages(context: Context, uri: Uri, pages: MutableList<File>): Int {
+    val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
+        ?: error("فایل PDF قابل بازشدن نیست")
+    var imported = 0
+    descriptor.use { pfd ->
+        PdfRenderer(pfd).use { renderer ->
+            for (index in 0 until renderer.pageCount) {
+                renderer.openPage(index).use { page ->
+                    val scale = 300f / 72f
+                    val bitmap = Bitmap.createBitmap(
+                        (page.width * scale).toInt().coerceAtLeast(1),
+                        (page.height * scale).toInt().coerceAtLeast(1),
+                        Bitmap.Config.ARGB_8888
+                    )
+                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    val target = File(context.cacheDir, "pdf_${System.currentTimeMillis()}_$index.jpg")
+                    target.outputStream().use { out ->
+                        check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)) {
+                            "ذخیره صفحه ${index + 1} ناموفق بود"
+                        }
+                    }
+                    bitmap.recycle()
+                    pages.add(target)
+                    imported++
+                }
+            }
+        }
+    }
+    return imported
 }
 
 private fun timestamp(): String = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
