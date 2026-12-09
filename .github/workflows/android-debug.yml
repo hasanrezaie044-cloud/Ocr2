@@ -36,6 +36,12 @@ jobs:
         run: gradle test
       - name: Build debug APK
         run: gradle :app:assembleDebug --stacktrace
+      - name: Verify Persian model is packaged in APK
+        run: |
+          APK=$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)
+          test -n "$APK"
+          unzip -l "$APK" | grep -E 'assets/tessdata/fas\\.traineddata'
+          unzip -p "$APK" assets/tessdata/fas.traineddata | wc -c | awk '$1 > 500000 {ok=1} END {exit !ok}'
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
