@@ -39,7 +39,7 @@ class PersianTesseractEngine(context: Context) : OcrEngine {
         check(api.init(tessDataDir.absolutePath, "fas")) {
             "مدل فارسی OCR بارگذاری نشد."
         }
-        api.pageSegMode = TessBaseAPI.PageSegMode.PSM_AUTO
+        api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
         initialized = true
     }
 
@@ -49,8 +49,8 @@ class PersianTesseractEngine(context: Context) : OcrEngine {
         val prepared = enhanceForOcr(bitmap)
         try {
             api.setImage(prepared)
-            val text = api.utF8Text.orEmpty()
-            val confidence = api.meanConfidence
+            val text = api.getUTF8Text().orEmpty()
+            val confidence = api.meanConfidence()
             return OcrPageResult(
                 text = normalizePersian(text),
                 confidence = confidence,
