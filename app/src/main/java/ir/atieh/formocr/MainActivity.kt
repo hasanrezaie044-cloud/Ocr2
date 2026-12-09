@@ -54,6 +54,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.paddle.ocr.PaddleOCR
+import com.paddle.ocr.PaddleOCRConfig
+import com.paddle.ocr.EngineConfig
+import com.paddle.ocr.util.OpenCVUtils
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -87,10 +91,26 @@ private fun AtiehScannerScreen() {
     val pages = remember { mutableStateListOf<File>() }
     var selectedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var ocrOutput by remember { mutableStateOf<String?>(null) }
-    var engineStatus by remember { mutableStateOf("در حال بررسی مدل فارسی...") }
     val scope = rememberCoroutineScope()
-    val ocrEngine = remember(context) { PersianTesseractEngine(context) }
-    DisposableEffect(ocrEngine) { onDispose { ocrEngine.close() } }
+    var paddleOcr by remember { mutableStateOf<PaddleOCR?>(null) }
+    var engineStatus by remember { mutableStateOf("در حال آماده‌سازی PaddleOCR...") }
+    DisposableEffect(paddleOcr) { onDispose { paddleOcr?.let { engine -> scope.launch { engine.release() } } } }
+    LaunchedEffect(context) {
+        engineStatus = try {
+            check(OpenCVUtils.init(context)) { "راه‌اندازی OpenCV ناموفق بود." }
+            paddleOcr = PaddleOCR.create(
+                context = context,
+                config = PaddleOCRConfig(detLimitSideLen = 960, detLimitType = "max", detMaxSideLimit = 4000, detThresh = 0.3f, detBoxThresh = 0.5f, detUnclipRatio = 1.6f, recScoreThresh = 0.15f, recBatchSize = 1),
+                engineConfig = EngineConfig(numThreads = 4),
+                detModelAssetPath = "models/det/inference.onnx",
+                recModelAssetPath = "models/rec/inference.onnx",
+                recConfigAssetPath = "models/rec/inference.yml"
+            )
+            "PaddleOCR فارسی آماده است؛ مدل Mobile بارگذاری شد."
+        } catch (e: Exception) {
+            "خطای آماده‌سازی PaddleOCR: " + (e.localizedMessage ?: e.javaClass.simpleName)
+        }
+    }
     LaunchedEffect(ocrEngine) {
         engineStatus = runCatching { withContext(Dispatchers.IO) { ocrEngine.initialize() } }
             .getOrElse { "خطای آماده‌سازی موتور: ${it.localizedMessage ?: it.javaClass.simpleName}" }
@@ -327,22 +347,28 @@ private fun AtiehScannerScreen() {
                         message = "در حال تشخیص متن فارسی روی گوشی..."
                         scope.launch {
                             try {
-                                val recognized = withContext(Dispatchers.IO) {
-                                    pages.mapIndexed { index, file ->
-                                        val bitmap = BitmapFactory.decodeFile(file.absolutePath)
-                                            ?: error("خواندن صفحه " + (index + 1) + " ناموفق بود")
-                                        try { ocrEngine.recognize(bitmap) } finally { bitmap.recycle() }
-                                    }
+                                val engine = paddleOcr ?: error("موتور PaddleOCR هنوز آماده نشده است: " + engineStatus)
+                                val recognized = pages.mapIndexed { index, file ->
+                                    val bitmap = BitmapFactory.decodeFile(file.absolutePath)
+                                        ?: error("خواندن صفحه " + (index + 1) + " ناموفق بود")
+                                    try {
+                                        engine.recognize(bitmap).results.map { item ->
+                                            val pts = item.box.points
+                                            OcrDetectedText(normalizePersian(item.text), item.confidence,
+                                                pts.minOf { it.x }, pts.minOf { it.y }, pts.maxOf { it.x }, pts.maxOf { it.y })
+                                        }
+                                    } finally { bitmap.recycle() }
                                 }
-                                val lines = recognized.flatMap { it.lines }
-                                val confidence = recognized.map { it.confidence }.average().toInt()
-                                val parsed = parseInvoiceLines(lines, confidence)
-                                val totals = calculateTotals(parsed.first)
-                                ocrOutput = "ردیف‌های احتمالی: " + totals.rowCount +
-                                    " | کیلومتر: " + totals.totalKm + " | ساعت: " + totals.totalHours +
-                                    "\nهشدارها:\n" + parsed.second.joinToString("\n") +
-                                    "\n\nمتن OCR:\n" + recognized.joinToString("\n\n") { it.text }
-                                message = "تشخیص انجام شد؛ " + lines.size + " خط و " + totals.rowCount + " ردیف احتمالی."
+                                val all = recognized.flatten()
+                                val grouped = groupOcrIntoRows(all)
+                                val visibleText = grouped.mapIndexed { index, row ->
+                                    "سطر " + (index + 1) + ": " + row.joinToString(" | ") { it.text }
+                                }.joinToString("\n")
+                                val avgConfidence = all.map { it.confidence }.average().let { if (it.isFinite()) it else 0.0 }
+                                ocrOutput = "موتور: PaddleOCR PP-OCRv5 Mobile فارسی\n" +
+                                    "تعداد قطعات متن: " + all.size + " | سطرهای تصویری: " + grouped.size + "\n" +
+                                    "میانگین اطمینان: " + String.format(Locale.US, "%.1f", avgConfidence * 100) + "٪\n\n" + visibleText
+                                message = "PaddleOCR تمام شد؛ " + all.size + " قطعه متن در " + grouped.size + " سطر تصویری پیدا شد."
                             } catch (e: Exception) {
                                 message = "خطای OCR: " + (e.localizedMessage ?: "نامشخص")
                             } finally { busy = false }
@@ -440,4 +466,26 @@ private fun writePdf(context: Context, destination: Uri, files: List<File>) {
     } finally {
         document.close()
     }
+}
+
+private data class OcrDetectedText(
+    val text: String, val confidence: Float,
+    val left: Float, val top: Float, val right: Float, val bottom: Float
+) {
+    val centerY: Float get() = (top + bottom) / 2f
+    val centerX: Float get() = (left + right) / 2f
+    val height: Float get() = bottom - top
+}
+private fun groupOcrIntoRows(items: List<OcrDetectedText>): List<List<OcrDetectedText>> {
+    if (items.isEmpty()) return emptyList()
+    val sorted = items.sortedBy { it.centerY }
+    val heights = sorted.map { it.height }.filter { it > 0f }.sorted()
+    val tolerance = ((heights.getOrNull(heights.size / 2) ?: 18f) * 0.65f).coerceAtLeast(8f)
+    val rows = mutableListOf<MutableList<OcrDetectedText>>()
+    for (item in sorted) {
+        val target = rows.minByOrNull { row -> kotlin.math.abs(row.map { it.centerY }.average().toFloat() - item.centerY) }
+        if (target != null && kotlin.math.abs(target.map { it.centerY }.average().toFloat() - item.centerY) <= tolerance) target.add(item)
+        else rows.add(mutableListOf(item))
+    }
+    return rows.sortedBy { row -> row.map { it.centerY }.average() }.map { row -> row.sortedByDescending { it.centerX } }
 }
