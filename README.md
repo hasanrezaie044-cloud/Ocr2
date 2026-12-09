@@ -1,21 +1,28 @@
 # 2OCR — Persian Form Reader
 
-A Persian RTL Android application with a fully offline-first design. No cloud OCR, API key, account, or network permission is used.
+Persian RTL Android application. OCR is performed locally on the phone; the app has no API key, account, cloud OCR service, or Android INTERNET permission.
 
-## Current implemented features
-- CameraX live preview and photo capture.
-- Import images from the Android document picker/gallery.
-- Import multi-page PDF files using Android PdfRenderer; pages are rendered locally at 300 DPI.
-- Export imported/captured pages as a multi-page PDF.
-- Persian RTL interface.
-- Separate Android application ID: `ir.atieh.twoocr` (does not update the older `ir.atieh.formocr` installation).
+## Implemented in this repository
+- Android app identity: `ir.atieh.twoocr`, version 1.0.0, minSdk 26.
+- CameraX capture and image import through Android's file picker.
+- Multi-page PDF import through PdfRenderer (300-DPI target rasterization).
+- Multi-page PDF export.
+- Offline Persian OCR using Tesseract 5 and the official `fas` LSTM model from `tessdata_best`.
+- Persian/Arabic digit normalization, Persian yeh/kaf normalization, preliminary date/row parsing, row-gap and implausible km/hour warnings, and basic totals.
+- OCR processing runs on an IO coroutine. Recognized text and preliminary extracted rows are shown with a review warning.
 
-## OCR status — important
-The current repository does not contain trained Persian OCR model weights. Therefore, automatic Persian text recognition, table extraction, confidence scoring, row validation, XLSX/CSV export, and Room scan history are not yet implemented. The app deliberately does not fabricate OCR results.
+## Known limitations — do not treat as production-validated
+The official general-purpose Persian Tesseract model is not trained specifically for the Atieh driver statement layout. The current row parser is heuristic and does not yet reliably reconstruct all 11 columns, per-cell confidence, merged multi-page table rows, or the exact 38-row acceptance sample. The current result dialog is a review/debug view, not a fully editable spreadsheet grid.
 
-The requested offline OCR engine requires compatible detection and Persian recognition ONNX model files, a documented input/output tensor contract, and validation against real labeled Atieh forms. A synthetic/demo model is not suitable for claiming accuracy.
+XLSX/CSV export, Room-backed scan history, per-cell editing, full column geometry/table detection, robust perspective correction, and validation against the actual 38-row sample remain follow-up work. Exact acceptance values must be checked against the real sample image/PDF; they must never be hardcoded to force a passing test.
+
+## Model source
+The build workflow downloads `fas.traineddata` from:
+https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/fas.traineddata
+
+The model is bundled into the APK under `assets/tessdata` so OCR works offline after installation. Tesseract documentation explains the model families and language data: https://tesseract-ocr.github.io/tessdoc/Data-Files.html
 
 ## Build
-GitHub Actions uses JDK 17 and Gradle 8.11.1 to run unit tests and build a debug APK. No signing secrets or API keys are required.
+GitHub Actions uses JDK 17 and Gradle 8.11.1, downloads the Persian model, runs unit tests, and builds a debug APK. No signing secrets are needed.
 
-Open **Actions → 2OCR Android Debug APK → Artifacts → 2ocr-debug-apk** to download the APK.
+Open **Actions → 2OCR Android Debug APK → Artifacts → 2ocr-debug-apk**.
