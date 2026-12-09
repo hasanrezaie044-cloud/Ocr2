@@ -9,3 +9,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "2OCR"
 include(":app")
+include(":ppocr-sdk")
