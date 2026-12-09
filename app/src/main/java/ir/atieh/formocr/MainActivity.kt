@@ -320,7 +320,7 @@ private fun AtiehScannerScreen() {
             }
             item {
                 Text(
-                    "2OCR: ورود عکس و PDF چندصفحه‌ای، اسکن دوربین و ساخت PDF فعال است. OCR فارسی آفلاین و استخراج جدول پس از افزودن مدل معتبر فارسی تکمیل می‌شود.",
+                    "2OCR: ورود عکس و PDF چندصفحه‌ای، اسکن دوربین و ساخت PDF فعال است. OCR فارسی آفلاین فعال است؛ استخراج جدول ممکن است نیازمند بازبینی دستی باشد.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.Gray
                 )
