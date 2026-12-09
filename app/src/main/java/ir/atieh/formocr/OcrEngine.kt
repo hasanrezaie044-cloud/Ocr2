@@ -17,6 +17,7 @@ data class OcrPageResult(
 
 interface OcrEngine {
     fun recognize(bitmap: Bitmap): OcrPageResult
+    fun initialize(): String
 }
 
 class PersianTesseractEngine(context: Context) : OcrEngine {
@@ -32,10 +33,11 @@ class PersianTesseractEngine(context: Context) : OcrEngine {
         if (!dataDir.exists()) dataDir.mkdirs()
         val model = File(dataDir, "fas.traineddata")
         if (!model.exists() || model.length() < 500_000L) {
-            appContext.assets.open("tessdata/fas.traineddata").use { input ->
-                model.outputStream().use { output -> input.copyTo(output) }
-            }
+            val asset = runCatching { appContext.assets.open("tessdata/fas.traineddata") }
+                .getOrElse { throw IllegalStateException("فایل مدل فارسی داخل APK نیست؛ بسته نصب ناقص است.", it) }
+            asset.use { input -> model.outputStream().use { output -> input.copyTo(output) } }
         }
+        check(model.length() >= 500_000L) { "فایل مدل فارسی ناقص است (${model.length()} بایت)." }
         check(api.init(tessDataDir.absolutePath, "fas")) {
             "مدل فارسی OCR بارگذاری نشد."
         }
@@ -44,13 +46,27 @@ class PersianTesseractEngine(context: Context) : OcrEngine {
     }
 
     @Synchronized
+    override fun initialize(): String {
+        ensureInitialized()
+        return "موتور فارسی آماده است؛ مدل ${File(tessDataDir, "tessdata/fas.traineddata").length() / 1024} کیلوبایت بارگذاری شد."
+    }
+
+    @Synchronized
     override fun recognize(bitmap: Bitmap): OcrPageResult {
         ensureInitialized()
         val prepared = enhanceForOcr(bitmap)
         try {
+            api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
             api.setImage(prepared)
-            val text = api.getUTF8Text().orEmpty()
-            val confidence = api.meanConfidence()
+            var text = api.getUTF8Text().orEmpty()
+            var confidence = api.meanConfidence()
+            if (text.isBlank()) {
+                api.clear()
+                api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT)
+                api.setImage(prepared)
+                text = api.getUTF8Text().orEmpty()
+                confidence = api.meanConfidence()
+            }
             return OcrPageResult(
                 text = normalizePersian(text),
                 confidence = confidence,
