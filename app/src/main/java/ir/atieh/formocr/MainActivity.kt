@@ -70,6 +70,7 @@ private fun AtiehScannerScreen() {
     var cameraGranted by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var cameraBinding by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("برای شروع، سند را مقابل دوربین قرار دهید.") }
     val pages = remember { mutableStateListOf<File>() }
@@ -144,27 +145,31 @@ private fun AtiehScannerScreen() {
                                     }
                                 },
                                 update = { previewView ->
-                                    val providerFuture = ProcessCameraProvider.getInstance(context)
-                                    providerFuture.addListener({
-                                        runCatching {
-                                            val provider = providerFuture.get()
-                                            val preview = Preview.Builder().build().also {
-                                                it.surfaceProvider = previewView.surfaceProvider
+                                    if (!cameraBinding && imageCapture == null) {
+                                        cameraBinding = true
+                                        val providerFuture = ProcessCameraProvider.getInstance(context)
+                                        providerFuture.addListener({
+                                            runCatching {
+                                                val provider = providerFuture.get()
+                                                val preview = Preview.Builder().build().also {
+                                                    it.surfaceProvider = previewView.surfaceProvider
+                                                }
+                                                val capture = ImageCapture.Builder()
+                                                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                                                    .build()
+                                                provider.unbindAll()
+                                                provider.bindToLifecycle(
+                                                    lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA,
+                                                    preview, capture
+                                                )
+                                                imageCapture = capture
+                                                cameraError = null
+                                            }.onFailure {
+                                                cameraError = "راه‌اندازی دوربین ناموفق بود: ${it.localizedMessage}"
+                                                cameraBinding = false
                                             }
-                                            val capture = ImageCapture.Builder()
-                                                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                                                .build()
-                                            provider.unbindAll()
-                                            provider.bindToLifecycle(
-                                                lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA,
-                                                preview, capture
-                                            )
-                                            imageCapture = capture
-                                            cameraError = null
-                                        }.onFailure {
-                                            cameraError = "راه‌اندازی دوربین ناموفق بود: ${it.localizedMessage}"
-                                        }
-                                    }, executor)
+                                        }, executor)
+                                    }
                                 }
                             )
                         } else {
