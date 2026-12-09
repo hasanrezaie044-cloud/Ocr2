@@ -1,28 +1,39 @@
-# 2OCR — Persian Form Reader
+# 2OCR — Persian Offline Form Scanner
 
-Persian RTL Android application. OCR is performed locally on the phone; the app has no API key, account, cloud OCR service, or Android INTERNET permission.
+2OCR is an Android-native Kotlin application for scanning Persian driver work forms. Camera capture, image import, multi-page PDF import/export and on-device OCR are provided.
 
-## Implemented in this repository
-- Android app identity: `ir.atieh.twoocr`, version 1.0.0, minSdk 26.
-- CameraX capture and image import through Android's file picker.
-- Multi-page PDF import through PdfRenderer (300-DPI target rasterization).
-- Multi-page PDF export.
-- Offline Persian OCR using Tesseract 5 and the official `fas` LSTM model from `tessdata_best`.
-- Persian/Arabic digit normalization, Persian yeh/kaf normalization, preliminary date/row parsing, row-gap and implausible km/hour warnings, and basic totals.
-- OCR processing runs on an IO coroutine. Recognized text and preliminary extracted rows are shown with a review warning.
+## OCR engine
 
-## Known limitations — do not treat as production-validated
-The official general-purpose Persian Tesseract model is not trained specifically for the Atieh driver statement layout. The current row parser is heuristic and does not yet reliably reconstruct all 11 columns, per-cell confidence, merged multi-page table rows, or the exact 38-row acceptance sample. The current result dialog is a review/debug view, not a fully editable spreadsheet grid.
+The OCR runtime is the official PaddleOCR Android SDK (ONNX Runtime + OpenCV), using:
+- PP-OCRv5 Mobile text detection ONNX model.
+- `arabic_PP-OCRv5_mobile_rec` recognition ONNX model. PaddleOCR's multilingual model documentation lists Persian as supported by this Arabic-script recognition model.
+- Recognition model dictionary/config file `inference.yml`.
 
-XLSX/CSV export, Room-backed scan history, per-cell editing, full column geometry/table detection, robust perspective correction, and validation against the actual 38-row sample remain follow-up work. Exact acceptance values must be checked against the real sample image/PDF; they must never be hardcoded to force a passing test.
+The GitHub Actions workflow downloads the SDK source and model assets during the build and packages them into the APK. No model download, cloud API, account, or internet connection is needed while using the installed app.
 
-## Model source
-The build workflow downloads `fas.traineddata` from:
-https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/fas.traineddata
+Official model sources:
+- https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx
+- https://huggingface.co/PaddlePaddle/arabic_PP-OCRv5_mobile_rec_onnx
+- https://huggingface.co/PaddlePaddle/arabic_PP-OCRv5_mobile_rec
 
-The model is bundled into the APK under `assets/tessdata` so OCR works offline after installation. Tesseract documentation explains the model families and language data: https://tesseract-ocr.github.io/tessdoc/Data-Files.html
+Android runtime uses ONNX Runtime 1.21.1 and OpenCV 4.5.3, following PaddleOCR's Android deployment documentation. The APK is restricted to `arm64-v8a` to avoid bundling unused native ABIs on the target Galaxy S23 FE class of devices.
+
+## Current functionality
+
+- Camera capture, gallery image import, multi-page PDF import and PDF export.
+- Offline Persian text detection and recognition.
+- Per-text confidence and quadrilateral bounding boxes from PaddleOCR.
+- Approximate visual-line grouping; Persian fragments are ordered right-to-left within each line.
+- Persian/Arabic digit and letter normalization.
+- Model initialization errors are surfaced in the app rather than silently returning an empty OCR result.
+
+## Important validation scope
+
+This is the first PaddleOCR integration stage. It recognizes text regions and groups them into visual lines; it does **not yet** perform reliable 11-column table-cell reconstruction, table grid detection, robust perspective correction, editable spreadsheet review, CSV/XLSX export, or Room history. OCR accuracy on the specific Atieh driver statement layout still requires a real sample image/PDF and on-device validation. Do not treat visual-line grouping as final table parsing.
 
 ## Build
-GitHub Actions uses JDK 17 and Gradle 8.11.1, downloads the Persian model, runs unit tests, and builds a debug APK. No signing secrets are needed.
 
-Open **Actions → 2OCR Android Debug APK → Artifacts → 2ocr-debug-apk**.
+GitHub Actions uses JDK 17 and Gradle 8.11.1. It builds a Debug APK only:
+`gradle :app:assembleDebug`
+
+Workflow artifacts are published as `2ocr-debug-apk`.
