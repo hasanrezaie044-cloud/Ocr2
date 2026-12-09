@@ -37,6 +37,9 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.*
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -83,6 +86,10 @@ private fun AtiehScannerScreen() {
     var message by remember { mutableStateOf("برای شروع، سند را مقابل دوربین قرار دهید.") }
     val pages = remember { mutableStateListOf<File>() }
     var selectedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var ocrOutput by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val ocrEngine = remember(context) { PersianTesseractEngine(context) }
+    DisposableEffect(ocrEngine) { onDispose { ocrEngine.close() } }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -309,6 +316,39 @@ private fun AtiehScannerScreen() {
             }
             item {
                 Button(
+                    onClick = {
+                        if (pages.isEmpty() || busy) return@Button
+                        busy = true
+                        message = "در حال تشخیص متن فارسی روی گوشی..."
+                        scope.launch {
+                            try {
+                                val recognized = withContext(Dispatchers.IO) {
+                                    pages.mapIndexed { index, file ->
+                                        val bitmap = BitmapFactory.decodeFile(file.absolutePath)
+                                            ?: error("خواندن صفحه " + (index + 1) + " ناموفق بود")
+                                        try { ocrEngine.recognize(bitmap) } finally { bitmap.recycle() }
+                                    }
+                                }
+                                val lines = recognized.flatMap { it.lines }
+                                val confidence = recognized.map { it.confidence }.average().toInt()
+                                val parsed = parseInvoiceLines(lines, confidence)
+                                val totals = calculateTotals(parsed.first)
+                                ocrOutput = "ردیف‌های احتمالی: " + totals.rowCount +
+                                    " | کیلومتر: " + totals.totalKm + " | ساعت: " + totals.totalHours +
+                                    "\nهشدارها:\n" + parsed.second.joinToString("\n") +
+                                    "\n\nمتن OCR:\n" + recognized.joinToString("\n\n") { it.text }
+                                message = "تشخیص انجام شد؛ " + lines.size + " خط و " + totals.rowCount + " ردیف احتمالی."
+                            } catch (e: Exception) {
+                                message = "خطای OCR: " + (e.localizedMessage ?: "نامشخص")
+                            } finally { busy = false }
+                        }
+                    },
+                    enabled = pages.isNotEmpty() && !busy,
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                ) { Text(if (busy) "در حال پردازش..." else "تشخیص متن فارسی و استخراج ردیف‌ها") }
+            }
+            item {
+                Button(
                     onClick = { pdfLauncher.launch("atieh_scan_${timestamp()}.pdf") },
                     enabled = pages.isNotEmpty() && !busy,
                     modifier = Modifier.fillMaxWidth().height(52.dp)
@@ -325,6 +365,14 @@ private fun AtiehScannerScreen() {
                     color = Color.Gray
                 )
             }
+        }
+        ocrOutput?.let { result ->
+            AlertDialog(
+                onDismissRequest = { ocrOutput = null },
+                confirmButton = { TextButton(onClick = { ocrOutput = null }) { Text("بستن") } },
+                title = { Text("نتیجه تشخیص آفلاین") },
+                text = { Text(result, style = MaterialTheme.typography.bodySmall) }
+            )
         }
     }
 }
