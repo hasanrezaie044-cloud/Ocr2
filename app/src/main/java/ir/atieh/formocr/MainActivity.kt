@@ -111,10 +111,6 @@ private fun AtiehScannerScreen() {
             "خطای آماده‌سازی PaddleOCR: " + (e.localizedMessage ?: e.javaClass.simpleName)
         }
     }
-    LaunchedEffect(ocrEngine) {
-        engineStatus = runCatching { withContext(Dispatchers.IO) { ocrEngine.initialize() } }
-            .getOrElse { "خطای آماده‌سازی موتور: ${it.localizedMessage ?: it.javaClass.simpleName}" }
-    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -374,9 +370,9 @@ private fun AtiehScannerScreen() {
                             } finally { busy = false }
                         }
                     },
-                    enabled = pages.isNotEmpty() && !busy,
+                    enabled = pages.isNotEmpty() && !busy && paddleOcr != null,
                     modifier = Modifier.fillMaxWidth().height(52.dp)
-                ) { Text(if (busy) "در حال پردازش..." else "تشخیص متن فارسی و استخراج ردیف‌ها") }
+                ) { Text(if (busy) "در حال پردازش..." else "تشخیص متن و چیدمان سطرها با PaddleOCR") }
             }
             item {
                 Button(
@@ -391,7 +387,7 @@ private fun AtiehScannerScreen() {
             }
             item {
                 Text(
-                    "2OCR: ورود عکس و PDF چندصفحه‌ای، اسکن دوربین، موتور OCR فارسی آفلاین و ساخت PDF. استخراج جدول ممکن است نیازمند بازبینی دستی باشد.",
+                    "2OCR: ورود عکس و PDF چندصفحه‌ای، اسکن دوربین، موتور PaddleOCR فارسی آفلاین و ساخت PDF. استخراج جدول ممکن است نیازمند بازبینی دستی باشد.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.Gray
                 )
