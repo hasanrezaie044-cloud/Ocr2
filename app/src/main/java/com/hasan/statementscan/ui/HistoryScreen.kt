@@ -24,14 +24,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import android.icu.util.Calendar
-import android.icu.util.PersianCalendar
+import com.hasan.statementscan.model.Jalali
+import java.util.Calendar
 
 private fun jalaliStamp(ts: Long): String {
-    val c = PersianCalendar()
+    val c = Calendar.getInstance()
     c.timeInMillis = ts
+    val j = Jalali.fromGregorian(
+        c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH)
+    )
     return "%04d/%02d/%02d %02d:%02d".format(
-        c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH),
+        j.y, j.m, j.d,
         c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE)
     )
 }
